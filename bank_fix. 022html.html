@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bank Token Management System — Queue (FIFO)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: { extend: {
+      fontFamily: { sans: ['Inter','Segoe UI','sans-serif'] },
+      colors: { brand: {50:'#EFF6FF',100:'#DBEAFE',200:'#BFDBFE',300:'#93C5FD',400:'#60A5FA',500:'#3B82F6',600:'#2563EB',700:'#1D4ED8',800:'#1E40AF',900:'#1E3A8A'} }
+    } }
+  };
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"></script>
+<style>
+  body { background:#020617; }
+  html, body { overflow-x: hidden; } /* guard: nothing may cause horizontal scroll */
+  @media (max-width: 640px) { .blob { opacity: .32; filter: blur(52px); } }
+  @media (prefers-reduced-motion: reduce) {
+    .blob, .serve-pop, .row-in, .front-glow, .found-glow { animation: none !important; }
+  }
+  .bg-scene { position:fixed; inset:0; z-index:-1; overflow:hidden;
+    background: radial-gradient(1000px 500px at 15% -10%, rgba(37,99,235,.35), transparent 60%),
+                radial-gradient(900px 500px at 90% 0%, rgba(220,38,38,.14), transparent 55%),
+                radial-gradient(800px 600px at 50% 115%, rgba(29,78,216,.28), transparent 60%),
+                linear-gradient(180deg, #020617 0%, #0B1B3A 55%, #020617 100%); }
+  .blob { position:absolute; border-radius:9999px; filter:blur(70px); opacity:.5; animation: drift 16s ease-in-out infinite alternate; }
+  @keyframes drift { from { transform: translate(0,0) scale(1); } to { transform: translate(50px, 34px) scale(1.12); } }
+  .glass { background: rgba(255,255,255,.055); border:1px solid rgba(255,255,255,.12); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .glass-strong { background: rgba(15,32,64,.72); border:1px solid rgba(147,197,253,.25); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  @keyframes popIn { 0% { transform: scale(.72) translateY(14px); opacity:0; } 60% { transform: scale(1.06) translateY(-2px); opacity:1; } 100% { transform: scale(1) translateY(0); opacity:1; } }
+  .serve-pop { animation: popIn .45s cubic-bezier(.2,.9,.3,1.2) both; }
+  @keyframes slideUp { from { transform: translateY(10px); opacity:0; } to { transform: translateY(0); opacity:1; } }
+  .row-in { animation: slideUp .3s ease both; }
+  @keyframes glowPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(59,130,246,.0), 0 0 22px 2px rgba(59,130,246,.35); } 50% { box-shadow: 0 0 0 0 rgba(59,130,246,.0), 0 0 34px 8px rgba(59,130,246,.55); } }
+  .front-glow { animation: glowPulse 2.2s ease-in-out infinite; }
+  @keyframes foundPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(34,197,94,.0); } 50% { box-shadow: 0 0 26px 4px rgba(34,197,94,.55); } }
+  .found-glow { animation: foundPulse 1s ease-in-out infinite; border-color: rgba(74,222,128,.8) !important; }
+  .btn { transition: transform .15s ease, box-shadow .2s ease, background .2s ease; }
+  .btn:hover { transform: translateY(-1px) scale(1.015); }
+  .btn:active { transform: scale(.98); }
+  .btn-primary { background: linear-gradient(135deg,#3B82F6,#1D4ED8); box-shadow: 0 8px 24px -8px rgba(59,130,246,.8); }
+  .btn-primary:hover { box-shadow: 0 12px 30px -8px rgba(59,130,246,.95); }
+  .logbox::-webkit-scrollbar, .qscroll::-webkit-scrollbar { width:8px; }
+  .logbox::-webkit-scrollbar-thumb, .qscroll::-webkit-scrollbar-thumb { background: rgba(147,197,253,.35); border-radius:8px; }
+  .switch { width:46px; height:26px; border-radius:9999px; background: rgba(255,255,255,.15); position:relative; cursor:pointer; transition: background .2s; flex:none; }
+  .switch::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:9999px; background:#fff; transition: transform .2s; }
+  .switch.on { background:#DC2626; }
+  .switch.on::after { transform: translateX(20px); }
+  input, select { color-scheme: dark; }
+  .grad-text { background: linear-gradient(92deg,#BFDBFE, #60A5FA 45%, #FCA5A5); -webkit-background-clip:text; background-clip:text; color:transparent; }
+</style>
+</head>
+<body class="font-sans text-slate-100 min-h-screen">
+<div class="bg-scene">
+  <div class="blob" style="width:420px;height:420px;left:-120px;top:-120px;background:#2563EB;"></div>
+  <div class="blob" style="width:340px;height:340px;right:-100px;top:22%;background:#1E40AF;animation-delay:-6s;"></div>
+  <div class="blob" style="width:260px;height:260px;left:38%;bottom:-140px;background:#7F1D1D;animation-delay:-11s;"></div>
+</div>
+<div id="root"></div>
+<noscript><div style="padding:24px;font-family:Arial">This interactive demo needs JavaScript enabled.</div></noscript>
+
+<script id="queue-logic">
+/* =====================================================================
+   QUEUE LOGIC — a direct port of the Java TokenQueue class from the
+   case study document (TokenManagementSystem.java). Same linked-list
+   design (front / rear), same branching, same rules:
+   - token numbers auto-increment starting at 101
+   - normal tokens join at the rear (Enqueue, O(1))
+   - priority tokens go ahead of all normal tokens but behind any
+     priority tokens already waiting
+   - Call Next removes the front (Dequeue, FIFO)
+   - Search is a linear scan with 1-based positions
+   - Cancel unlinks a node from front / middle / rear (rear fixed up)
+   ===================================================================== */
+function createQueue() { return { front: null, rear: null, size: 0, next: 101 }; }
+
+function fmtTok(t) {
+  return 'Token ' + t.number + ' - ' + t.name + ' (' + t.service + ')' + (t.priority ? ' [PRIORITY]' : '');
+}
+
+function qGenerate(q, name, service, priority) {
+  var tok = { number: q.next++, name: name, service: service, priority: !!priority };
+  var node = { token: tok, next: null };
+  if (q.front === null) {                       // empty: node is front and rear
+    q.front = node; q.rear = node;
+  } else if (!tok.priority) {                   // normal: attach at rear
+    q.rear.next = node; q.rear = node;
+  } else {                                      // priority insertion
+    if (!q.front.token.priority) {              // no priority waiting: go to front
+      node.next = q.front; q.front = node;
+    } else {                                    // behind last waiting priority token
+      var temp = q.front;
+      while (temp.next !== null && temp.next.token.priority) { temp = temp.next; }
+      node.next = temp.next; temp.next = node;
+      if (node.next === null) { q.rear = node; }
+    }
+  }
+  q.size++;
+  return tok;
+}
+
+function qCallNext(q) {
+  if (q.front === null) { return null; }
+  var served = q.front.token;
+  q.front = q.front.next;
+  if (q.front === null) { q.rear = null; }
+  q.size--;
+  return served;
+}
+
+function qSearch(q, num) {
+  var temp = q.front, position = 1;
+  while (temp !== null) {
+    if (temp.token.number === num) { return { position: position, token: temp.token }; }
+    temp = temp.next; position++;
+  }
+  return { position: -1, token: null };
+}
+
+function qCancel(q, num) {
+  if (q.front === null) { return { status: 'empty', token: null }; }
+  if (q.front.token.number === num) {           // front case
+    var t0 = q.front.token;
+    q.front = q.front.next;
+    if (q.front === null) { q.rear = null; }
+    q.size--;
+    return { status: 'ok', token: t0 };
+  }
+  var prev = q.front, curr = q.front.next;      // middle / rear case
+  while (curr !== null) {
+    if (curr.token.number === num) {
+      var t = curr.token;
+      prev.next = curr.next;
+      if (curr === q.rear) { q.rear = prev; }
+      q.size--;
+      return { status: 'ok', token: t };
+    }
+    prev = curr; curr = curr.next;
+  }
+  return { status: 'notfound', token: null };
+}
+
+function qToArray(q) {
+  var arr = [], cur = q.front;
+  while (cur !== null) { arr.push(cur.token); cur = cur.next; }
+  return arr;
+}
+</script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useRef, useEffect } = React;
+
+/* ---------------- 3D helpers (three.js) ---------------- */
+function rr(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function trunc(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+function makeTokenMesh(tok) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 344;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 344);
+  if (tok.priority) { grad.addColorStop(0, '#F87171'); grad.addColorStop(1, '#B91C1C'); }
+  else { grad.addColorStop(0, '#60A5FA'); grad.addColorStop(1, '#1D4ED8'); }
+  g.fillStyle = grad; rr(g, 2, 2, 252, 340, 28); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = 3; rr(g, 14, 14, 228, 316, 20); g.stroke();
+  g.fillStyle = '#FFFFFF'; g.textAlign = 'center';
+  g.font = '700 27px Inter, Arial, sans-serif'; g.fillText('T O K E N', 128, 62);
+  g.font = '800 104px Inter, Arial, sans-serif'; g.fillText(String(tok.number), 128, 174);
+  g.font = '600 27px Inter, Arial, sans-serif'; g.fillText(trunc(tok.name, 15), 128, 234);
+  g.font = '500 21px Inter, Arial, sans-serif'; g.fillStyle = 'rgba(255,255,255,0.88)';
+  g.fillText(trunc(tok.service, 19), 128, 272);
+  if (tok.priority) { g.font = '700 23px Inter, Arial, sans-serif'; g.fillStyle = '#FDE68A'; g.fillText('★ PRIORITY ★', 128, 310); }
+  const tex = new THREE.CanvasTexture(c); tex.anisotropy = 4;
+  const edge = new THREE.MeshStandardMaterial({ color: tok.priority ? 0x7F1D1D : 0x1E3A8A, roughness: 0.45, metalness: 0.15 });
+  const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.05 });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.58, 0.16), [edge, edge, edge, edge, face, edge]);
+  return mesh;
+}
+function setMeshOpacity(mesh, o) { mesh.material.forEach(function (m) { m.transparent = true; m.opacity = o; }); }
+function disposeMesh(mesh) {
+  mesh.geometry.dispose();
+  mesh.material.forEach(function (m) { if (m.map) { m.map.dispose(); } m.dispose(); });
+}
+function syncVisuals(S, queue, highlight) {
+  const seen = new Set();
+  queue.forEach(function (tok, i) {
+    seen.add(tok.number);
+    let v = S.visuals.get(tok.number);
+    if (!v) {
+      const mesh = makeTokenMesh(tok);
+      mesh.position.set(i * 1.35 + 2.8, 0.79, 0);
+      setMeshOpacity(mesh, 0);
+      S.group.add(mesh);
+      v = { mesh: mesh, targetX: i * 1.35, leaving: false, t: 0, opacity: 0, hl: false };
+      S.visuals.set(tok.number, v);
+    }
+    v.targetX = i * 1.35;
+    v.hl = (tok.number === highlight);
+  });
+  S.visuals.forEach(function (v, num) { if (!seen.has(num)) { v.leaving = true; } });
+}
+
+/* ---------------- 3D Stage component ---------------- */
+function Stage3D(props) {
+  const mountRef = useRef(null);
+  const SRef = useRef(null);
+  const queueRef = useRef(props.queue);
+  const hlRef = useRef(props.highlight);
+  queueRef.current = props.queue;
+  hlRef.current = props.highlight;
+  const [failed, setFailed] = useState(false);
+
+  useEffect(function () {
+    if (typeof THREE === 'undefined') { setFailed(true); return; }
+    const mount = mountRef.current;
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch (e) { setFailed(true); return; }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    mount.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+    scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.15); dir.position.set(4, 7, 5); scene.add(dir);
+    const pt = new THREE.PointLight(0x60a5fa, 60, 40); pt.position.set(-3, 3.6, 3); scene.add(pt);
+
+    const platform = new THREE.Mesh(
+      new THREE.BoxGeometry(16, 0.18, 3.2),
+      new THREE.MeshStandardMaterial({ color: 0x0F2440, roughness: 0.6, metalness: 0.25 })
+    );
+    platform.position.y = -0.09; scene.add(platform);
+
+    const desk = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 0.95, 2.3),
+      new THREE.MeshStandardMaterial({ color: 0x1D4ED8, roughness: 0.35, metalness: 0.15 })
+    );
+    desk.position.set(-3.35, 0.48, 0); scene.add(desk);
+    const deskTop = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 0.08, 2.5),
+      new THREE.MeshStandardMaterial({ color: 0x93C5FD, roughness: 0.3, metalness: 0.1 })
+    );
+    deskTop.position.set(-3.35, 0.99, 0); scene.add(deskTop);
+
+    const group = new THREE.Group();
+    group.position.x = -2.35;
+    scene.add(group);
+
+    const S = { renderer: renderer, scene: scene, camera: camera, group: group,
+      visuals: new Map(), theta: 0.6, phi: 1.03, radius: 9.4,
+      tTheta: 0.6, tPhi: 1.03, tRadius: 9.4, raf: 0 };
+    SRef.current = S;
+
+    const el = renderer.domElement;
+    el.style.touchAction = 'none'; el.style.cursor = 'grab'; el.style.display = 'block';
+    let dragging = false, lx = 0, ly = 0;
+    el.addEventListener('pointerdown', function (e) { dragging = true; lx = e.clientX; ly = e.clientY; try { el.setPointerCapture(e.pointerId); } catch (err) {} });
+    el.addEventListener('pointermove', function (e) {
+      if (!dragging) { return; }
+      const dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
+      S.tTheta -= dx * 0.005;
+      S.tPhi = Math.min(1.35, Math.max(0.55, S.tPhi - dy * 0.004));
+    });
+    el.addEventListener('pointerup', function () { dragging = false; });
+    el.addEventListener('wheel', function (e) { e.preventDefault(); S.tRadius = Math.min(14, Math.max(6, S.tRadius + e.deltaY * 0.01)); }, { passive: false });
+
+    function resize() {
+      const w = mount.clientWidth || 640, h = mount.clientHeight || 380;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    function animate() {
+      S.raf = requestAnimationFrame(animate);
+      syncVisuals(S, queueRef.current, hlRef.current);
+      S.visuals.forEach(function (v, num) {
+        const m = v.mesh;
+        if (v.leaving) {
+          v.t += 0.028;
+          m.position.x -= 0.075;
+          m.position.y = 0.79 + v.t * 1.15;
+          m.rotation.y += 0.035;
+          v.opacity = Math.max(0, 1 - v.t);
+          setMeshOpacity(m, v.opacity);
+          if (v.t >= 1) { S.group.remove(m); disposeMesh(m); S.visuals.delete(num); }
+        } else {
+          m.position.x += (v.targetX - m.position.x) * 0.13;
+          v.opacity = Math.min(1, v.opacity + 0.07);
+          setMeshOpacity(m, v.opacity);
+          const s = v.hl ? 1 + 0.05 * Math.sin(performance.now() * 0.009) : 1;
+          m.scale.set(s, s, s);
+        }
+      });
+      S.theta += (S.tTheta - S.theta) * 0.06;
+      S.phi += (S.tPhi - S.phi) * 0.06;
+      S.radius += (S.tRadius - S.radius) * 0.06;
+      camera.position.set(
+        0.2 + S.radius * Math.sin(S.phi) * Math.sin(S.theta),
+        0.55 + S.radius * Math.cos(S.phi),
+        S.radius * Math.sin(S.phi) * Math.cos(S.theta)
+      );
+      camera.lookAt(0.2, 0.55, 0);
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    return function () {
+      cancelAnimationFrame(S.raf);
+      window.removeEventListener('resize', resize);
+      renderer.dispose();
+      if (el.parentNode) { el.parentNode.removeChild(el); }
+    };
+  }, []);
+
+  if (failed) {
+    return <div className="h-[280px] md:h-[380px] flex items-center justify-center text-slate-300 text-sm px-6 text-center">
+      Live view could not start on this device — the queue controls and list below still work fully.
+    </div>;
+  }
+  return <div ref={mountRef} className="h-[280px] md:h-[380px] w-full rounded-xl overflow-hidden"></div>;
+}
+
+/* ---------------- App ---------------- */
+const SERVICES = ['Account Opening', 'Cash Deposit', 'Cheque Deposit', 'Loan Inquiry',
+  'Account Closing', 'Emergency Card Block', 'Bill Payment', 'Card Services'];
+const DEMO = [
+  ['Ali Raza', 'Account Opening', false],
+  ['Sara Khan', 'Cash Deposit', false],
+  ['Zainab Tariq', 'Emergency Card Block', true],
+  ['Ahmed Bilal', 'Loan Inquiry', false],
+  ['Usman Ali', 'Cheque Deposit', false],
+  ['Hira Shah', 'Account Closing', false]
+];
+
+function StatBox(props) {
+  return (
+    <div className="glass rounded-2xl px-4 py-3 text-center">
+      <div className="text-2xl font-extrabold text-white">{props.value}</div>
+      <div className="text-[11px] tracking-[0.18em] text-brand-200 mt-0.5">{props.label}</div>
+    </div>
+  );
+}
+
+function Msg(props) {
+  if (!props.data) { return null; }
+  const cls = props.data.ok
+    ? 'bg-green-500/15 border-green-400/40 text-green-200'
+    : 'bg-red-500/15 border-red-400/40 text-red-200';
+  return <div className={'mt-3 rounded-lg border px-3 py-2 text-[13px] ' + cls}>{props.data.text}</div>;
+}
+
+function App() {
+  const qRef = useRef(null);
+  if (qRef.current === null) { qRef.current = createQueue(); }
+  const [queue, setQueue] = useState([]);
+  const [serving, setServing] = useState(null);
+  const [servedCount, setServedCount] = useState(0);
+  const [logs, setLogs] = useState([]);
+  const [highlight, setHighlight] = useState(null);
+  const [name, setName] = useState('');
+  const [service, setService] = useState(SERVICES[0]);
+  const [priority, setPriority] = useState(false);
+  const [searchNo, setSearchNo] = useState('');
+  const [cancelNo, setCancelNo] = useState('');
+  const [msgIssue, setMsgIssue] = useState(null);
+  const [msgSearch, setMsgSearch] = useState(null);
+  const [msgCancel, setMsgCancel] = useState(null);
+  const logRef = useRef(null);
+
+  function sync() { setQueue(qToArray(qRef.current)); }
+  function addLog(s) { setLogs(function (prev) { return prev.concat([s]); }); }
+
+  useEffect(function () {
+    if (logRef.current) { logRef.current.scrollTop = logRef.current.scrollHeight; }
+  }, [logs]);
+
+  function resetDemo() {
+    qRef.current = createQueue();
+    const q = qRef.current;
+    setServing(null); setServedCount(0); setHighlight(null);
+    setMsgIssue(null); setMsgSearch(null); setMsgCancel(null);
+    const lines = [
+      '==============================================',
+      '   SMART TOKEN MANAGEMENT SYSTEM (QUEUE/FIFO)',
+      '==============================================',
+      '',
+      '--- Issuing Tokens ---'
+    ];
+    DEMO.forEach(function (d) {
+      const tok = qGenerate(q, d[0], d[1], d[2]);
+      lines.push('>> Token issued: ' + fmtTok(tok));
+    });
+    lines.push('');
+    lines.push('Queue loaded: priority Token 103 is at the front, ahead of normal tokens.');
+    lines.push('Drag the live view to rotate it. Scroll on it to zoom.');
+    setLogs(lines);
+    sync();
+  }
+
+  useEffect(function () { resetDemo(); }, []);
+
+  function doGenerate() {
+    const nm = name.trim();
+    if (!nm) { setMsgIssue({ ok: false, text: 'Please enter the customer name first.' }); return; }
+    const tok = qGenerate(qRef.current, nm, service, priority);
+    addLog('>> Token issued: ' + fmtTok(tok));
+    setMsgIssue({ ok: true, text: 'Token ' + tok.number + ' issued to ' + nm + (priority ? ' (priority — placed ahead of normal tokens).' : '.') });
+    setName(''); setPriority(false);
+    sync();
+  }
+
+  function doCallNext() {
+    const t = qCallNext(qRef.current);
+    setHighlight(null);
+    if (t === null) {
+      setServing(null);
+      addLog('>> Queue is empty. No customer is waiting.');
+    } else {
+      setServing(t);
+      setServedCount(function (c) { return c + 1; });
+      addLog('>> Now Serving: ' + fmtTok(t));
+    }
+    sync();
+  }
+
+  function doSearch() {
+    const no = parseInt(searchNo, 10);
+    if (isNaN(no)) { setMsgSearch({ ok: false, text: 'Enter a token number to search.' }); return; }
+    const res = qSearch(qRef.current, no);
+    if (res.position > 0) {
+      const text = 'Token ' + no + ' found at position ' + res.position + ' in the queue. (' + res.token.name + ')';
+      setMsgSearch({ ok: true, text: text });
+      addLog('>> ' + text);
+      setHighlight(no);
+    } else {
+      setMsgSearch({ ok: false, text: 'Token ' + no + ' NOT found in the queue.' });
+      addLog('>> Token ' + no + ' NOT found in the queue.');
+      setHighlight(null);
+    }
+  }
+
+  function cancelByNumber(no) {
+    const res = qCancel(qRef.current, no);
+    if (res.status === 'empty') {
+      setMsgCancel({ ok: false, text: 'Queue is empty. Nothing to cancel.' });
+      addLog('>> Queue is empty. Nothing to cancel.');
+      return false;
+    }
+    if (res.status === 'ok') {
+      const text = 'Token ' + no + ' (' + res.token.name + ') cancelled.';
+      setMsgCancel({ ok: true, text: text });
+      addLog('>> ' + text);
+      if (highlight === no) { setHighlight(null); }
+      sync();
+      return true;
+    }
+    setMsgCancel({ ok: false, text: 'Token ' + no + ' NOT found — cancellation failed.' });
+    addLog('>> Token ' + no + ' NOT found. Cancellation failed.');
+    return false;
+  }
+
+  function doCancel() {
+    const no = parseInt(cancelNo, 10);
+    if (isNaN(no)) { setMsgCancel({ ok: false, text: 'Enter a token number to cancel.' }); return; }
+    cancelByNumber(no);
+  }
+
+  const nextNo = qRef.current ? qRef.current.next : 101;
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 py-6 md:py-8">
+      <header className="glass-strong rounded-3xl px-4 py-5 sm:px-6 sm:py-6 md:px-8 mb-4 sm:mb-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl md:text-[32px] font-black leading-tight">
+              Bank Token Management System
+            </h1>
+            <p className="text-brand-100/90 text-sm md:text-[15px] mt-1">
+              Queue Data Structure (FIFO — First In, First Out) · Bank Token Counter — customers are served strictly in turn
+            </p>
+            <p className="text-slate-300/70 text-xs mt-2">
+              Data Structures Lab — Midterm Case Study &bull; Muhammad Sufyan Raza Khan &bull; Roll No. 25BSCS022
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 md:gap-4 mb-5">
+        <StatBox value={queue.length} label="WAITING" />
+        <StatBox value={servedCount} label="SERVED" />
+        <StatBox value={nextNo} label="NEXT TOKEN" />
+      </div>
+
+      <div className="glass-strong rounded-3xl p-4 md:p-5 mb-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 pb-2">
+          <h2 className="font-bold text-brand-100 tracking-wide text-sm md:text-base">LIVE TOKEN QUEUE</h2>
+          <span className="text-[11px] text-slate-300/70">Drag to rotate · Scroll to zoom · Front token waits at the blue counter</span>
+        </div>
+        <Stage3D queue={queue} highlight={highlight} />
+      </div>
+
+      <div className="grid md:grid-cols-2 gap-5">
+        <div className="space-y-5 min-w-0">
+          <div className="rounded-3xl p-[1.5px] bg-gradient-to-br from-brand-400/70 via-brand-600/30 to-red-500/40">
+            <div className="rounded-3xl bg-[#0A1B38] px-6 py-5 text-center">
+              <div className="text-[11px] tracking-[0.3em] text-brand-200">NOW SERVING</div>
+              {serving ? (
+                <div key={serving.number} className="serve-pop">
+                  <div className="text-4xl sm:text-5xl md:text-6xl font-black text-white mt-1 break-words">Token {serving.number}</div>
+                  <div className="text-brand-100 mt-1">{serving.name} — {serving.service}{serving.priority ? ' · Priority' : ''}</div>
+                </div>
+              ) : (
+                <div>
+                  <div className="text-4xl sm:text-5xl md:text-6xl font-black text-white/40 mt-1">—</div>
+                  <div className="text-slate-300/70 mt-1 text-sm">Press “Call Next Token” to serve the front of the queue</div>
+                </div>
+              )}
+              <button onClick={doCallNext} className="btn btn-primary mt-4 rounded-xl px-6 py-3 font-bold text-white w-full md:w-auto">
+                Call Next Token (Dequeue)
+              </button>
+            </div>
+          </div>
+
+          <div className="glass rounded-3xl px-4 sm:px-6 py-4 sm:py-5">
+            <h2 className="font-bold text-brand-100 mb-1">1 · Generate Token <span className="text-slate-300/60 font-medium text-sm">(Enqueue)</span></h2>
+            <label className="block text-[13px] font-semibold mt-3 mb-1 text-slate-200">Customer Name</label>
+            <input value={name} onChange={function (e) { setName(e.target.value); }}
+              onKeyDown={function (e) { if (e.key === 'Enter') { doGenerate(); } }}
+              placeholder="e.g. Ali Raza"
+              className="w-full rounded-xl bg-white/5 border border-brand-300/30 px-3.5 py-2.5 text-[15px] placeholder:text-slate-400 focus:outline-none focus:border-brand-400 focus:bg-white/10" />
+            <label className="block text-[13px] font-semibold mt-3 mb-1 text-slate-200">Service Type</label>
+            <select value={service} onChange={function (e) { setService(e.target.value); }}
+              className="w-full rounded-xl bg-white/5 border border-brand-300/30 px-3.5 py-2.5 text-[15px] focus:outline-none focus:border-brand-400">
+              {SERVICES.map(function (s) { return <option key={s} value={s} className="bg-slate-900">{s}</option>; })}
+            </select>
+            <div className="flex items-center gap-3 mt-4">
+              <button type="button" role="switch" aria-checked={priority} aria-label="Priority token"
+                onClick={function () { setPriority(!priority); }}
+                className={'switch' + (priority ? ' on' : '') + ' focus:outline-none focus:ring-2 focus:ring-red-400/70 focus:ring-offset-2 focus:ring-offset-slate-900'}></button>
+              <span className="text-[13.5px] font-semibold text-slate-100">Priority (emergency — jumps ahead of normal tokens)</span>
+            </div>
+            <button onClick={doGenerate} className="btn btn-primary mt-4 rounded-xl px-5 py-2.5 font-bold text-white w-full">Generate Token</button>
+            <Msg data={msgIssue} />
+          </div>
+
+          <div className="glass rounded-3xl px-4 sm:px-6 py-4 sm:py-5">
+            <h2 className="font-bold text-brand-100 mb-3">2 · Search Token <span className="text-slate-300/60 font-medium text-sm">(Linear Search)</span></h2>
+            <div className="flex gap-2.5">
+              <input value={searchNo} onChange={function (e) { setSearchNo(e.target.value); }}
+                onKeyDown={function (e) { if (e.key === 'Enter') { doSearch(); } }}
+                type="number" inputMode="numeric" min="0" placeholder="Token number, e.g. 105"
+                className="flex-1 min-w-0 rounded-xl bg-white/5 border border-brand-300/30 px-3.5 py-2.5 text-[15px] placeholder:text-slate-400 focus:outline-none focus:border-brand-400 focus:bg-white/10" />
+              <button onClick={doSearch} className="btn rounded-xl px-5 py-2.5 font-bold border border-brand-300/50 text-brand-100 bg-white/5 hover:bg-white/10">Search</button>
+            </div>
+            <Msg data={msgSearch} />
+          </div>
+
+          <div className="glass rounded-3xl px-4 sm:px-6 py-4 sm:py-5">
+            <h2 className="font-bold text-brand-100 mb-3">3 · Cancel Token <span className="text-slate-300/60 font-medium text-sm">(Delete from Queue)</span></h2>
+            <div className="flex gap-2.5">
+              <input value={cancelNo} onChange={function (e) { setCancelNo(e.target.value); }}
+                onKeyDown={function (e) { if (e.key === 'Enter') { doCancel(); } }}
+                type="number" inputMode="numeric" min="0" placeholder="Token number, e.g. 104"
+                className="flex-1 min-w-0 rounded-xl bg-white/5 border border-brand-300/30 px-3.5 py-2.5 text-[15px] placeholder:text-slate-400 focus:outline-none focus:border-brand-400 focus:bg-white/10" />
+              <button onClick={doCancel} className="btn rounded-xl px-5 py-2.5 font-bold text-white bg-red-600 hover:bg-red-500 shadow-lg shadow-red-900/40">Cancel</button>
+            </div>
+            <Msg data={msgCancel} />
+            <p className="text-[12px] text-slate-300/60 mt-3">Tip: you can also cancel any token directly from the queue list on the right.</p>
+          </div>
+        </div>
+
+        <div className="space-y-5 min-w-0">
+          <div className="glass rounded-3xl px-4 sm:px-6 py-4 sm:py-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 className="font-bold text-brand-100">Waiting Queue <span className="text-slate-300/60 font-medium text-sm">(Front → Rear)</span></h2>
+              <button onClick={resetDemo} className="btn rounded-lg px-3.5 py-1.5 text-[13px] font-semibold border border-brand-300/40 text-brand-100 bg-white/5 hover:bg-white/10">Reset Demo</button>
+            </div>
+            <div className="qscroll max-h-[430px] overflow-y-auto pr-1">
+              {queue.length === 0 ? (
+                <div className="text-center text-slate-300/70 py-8 text-sm">Queue is empty. No customer is waiting.</div>
+              ) : (
+                queue.map(function (t, i) {
+                  const isFront = i === 0;
+                  const isFound = highlight === t.number;
+                  const cls = 'row-in flex items-center gap-3 rounded-2xl border px-3.5 py-3 mb-2 cursor-pointer transition ' +
+                    (isFound ? 'found-glow bg-green-500/10 border-green-400/60'
+                      : isFront ? 'front-glow bg-brand-600/20 border-brand-400/60'
+                      : 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08]');
+                  return (
+                    <div key={t.number} className={cls} onClick={function () { setHighlight(isFound ? null : t.number); }}>
+                      <div className={'w-8 h-8 rounded-full flex-none flex items-center justify-center text-[13px] font-extrabold text-white ' + (t.priority ? 'bg-red-600' : 'bg-brand-600')}>{i + 1}</div>
+                      <div className="font-extrabold text-[15px] sm:text-[16px] min-w-[64px] sm:min-w-[86px]">Token {t.number}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[14px] font-semibold truncate">{t.name}</div>
+                        <div className="text-[12px] text-slate-300/70 truncate">
+                          {t.service} · {isFront ? 'Next to be served' : 'Est. wait ~' + (i * 2) + ' min'}
+                        </div>
+                      </div>
+                      {t.priority ? <span className="flex-none text-[10px] font-extrabold tracking-wider bg-red-600 text-white rounded-full px-2 sm:px-2.5 py-1">PRIORITY</span> : null}
+                      <button title="Cancel this token"
+                        onClick={function (e) { e.stopPropagation(); cancelByNumber(t.number); }}
+                        className="btn flex-none w-7 h-7 rounded-full bg-red-600/20 border border-red-400/50 text-red-300 font-bold leading-none hover:bg-red-600 hover:text-white">×</button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <p className="text-[12px] text-slate-300/60 mt-2">Click a row to highlight its token in the live view above.</p>
+          </div>
+
+          <div className="glass rounded-3xl px-4 sm:px-6 py-4 sm:py-5">
+            <h2 className="font-bold text-brand-100 mb-3">Operation Log</h2>
+            <div ref={logRef} className="logbox min-w-0 w-full bg-black/50 border border-white/10 rounded-xl px-3 sm:px-4 py-3 h-[180px] sm:h-[264px] overflow-x-hidden overflow-y-auto font-mono text-[12px] sm:text-[12.5px] leading-relaxed text-emerald-200/90 whitespace-pre-wrap break-words">
+              {logs.join('\n')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer className="text-center text-[12.5px] text-slate-300/60 mt-6">
+        Enqueue O(1) · Dequeue O(1) · Linear Search O(n) · Cancel O(n) · Space O(n)
+        &nbsp;|&nbsp; Same linked-list queue logic as the Java program in the case study document
+      </footer>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
